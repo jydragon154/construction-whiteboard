@@ -542,3 +542,23 @@ ACTIONS.nearby = function (req) {
   }
   return out;
 };
+
+// 用 GPS 查區名（門牌上沒有區名時補上）。回傳縣市與區（鄉鎮市）
+ACTIONS.district = function (req) {
+  const key = PROPS.getProperty('MAPS_API_KEY');
+  if (!key) fail_('管理者尚未設定地圖服務（MAPS_API_KEY）');
+  const g = JSON.parse(UrlFetchApp.fetch('https://maps.googleapis.com/maps/api/geocode/json?language=zh-TW&latlng=' +
+    Number(req.lat) + ',' + Number(req.lng) + '&key=' + key, { muteHttpExceptions: true }).getContentText());
+  if (g.error_message) fail_('地圖服務錯誤：' + g.error_message);
+  let city = '', district = '';
+  (g.results || []).some(function (res) {
+    (res.address_components || []).forEach(function (c) {
+      const n = String(c.long_name || '');
+      if (!city && /[市縣]$/.test(n) && c.types.indexOf('administrative_area_level_1') >= 0) city = n;
+      if (!district && /[區鄉鎮市]$/.test(n) && n !== city &&
+        (c.types.indexOf('administrative_area_level_2') >= 0 || c.types.indexOf('administrative_area_level_3') >= 0)) district = n;
+    });
+    return city && district;
+  });
+  return { city: city, district: district };
+};

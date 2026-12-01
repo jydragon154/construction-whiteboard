@@ -169,6 +169,12 @@ const A = {
     p.status = 'deleted';
     return {};
   },
-  ocr: () => ({ text: '臺中市西屯區\n文心路三段\n241號\n3F' }),
-  nearby: () => ({ address: '臺中市西屯區文心路三段241號', places: ['文心森林公園', '惠中國小', '市政路口'] }),
+  // 模擬門牌：localStorage['wb:mockPlate'] = 'L1'｜'L2'（L2 門牌上沒有區名，會用 GPS 補）
+  ocr: () => ({
+    text: localStorage.getItem('wb:mockPlate') === 'L2'
+      ? '臺中市\n福興路\nTaichung City\nFuxing Rd.\n59\n之8'
+      : '臺中市\n景賢二路\nTaichung City\nJingxian 2nd Rd.\n北屯區水景里\n15\nBeitun Dist.\nShuijing Vil.',
+  }),
+  nearby: () => ({ address: '臺中市北屯區景賢二路15號', places: ['景賢公園', '北屯國小', '景賢路口'] }),
+  district: () => ({ city: '臺中市', district: '南區' }), // 固定的測試值，不是真實查詢結果
 };

@@ -1,11 +1,12 @@
 // 離線快取：先回快取（離線可用），同時在背景更新。
 // 發佈新版時請把 CACHE 版本號加一。
-const CACHE = 'wb-v7';
+const CACHE = 'wb-v8';
 const ASSETS = [
   './',
   'index.html',
   'css/app.css',
   'js/app.js',
+  'js/addr.js',
   'js/api.js',
   'js/config.js',
   'js/db.js',

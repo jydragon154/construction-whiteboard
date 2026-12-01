@@ -4,6 +4,7 @@ import {
 } from './render.js';
 import { $, store, uid, esc, isoDate, safeName, mb, toast, dialog, choose, blobToBase64, toStored, asBlob } from './util.js';
 import { api, cloudOn, session, setSession, isNetErr } from './api.js';
+import { parseAddress, formatAddress, sameCity } from './addr.js';
 import {
   syncNow, onSync, syncState, uploadPaused, syncProjects, removeProjectLocal, fetchRemotePhotos, fetchFile, loadThumbs,
   uploadLog, clearUploadLog,
@@ -18,7 +19,7 @@ const MODE_HINTS = {
 };
 const PHASES = ['施工前', '施工中', '施工後'];
 const STATUS = { pending: '待上傳', uploaded: '已上傳', error: '上傳失敗' };
-const APP_VERSION = 'v0.7'; // 發佈新版時與 sw.js 的 CACHE 一起更新
+const APP_VERSION = 'v0.8'; // 發佈新版時與 sw.js 的 CACHE 一起更新
 const COMPOSITE_MAX = 2560; // 有白板的照片長邊
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
 const state = { manage: false, showArchived: false, urls: [], view: '' };
@@ -409,7 +410,7 @@ async function openEditor(projectId, file, mode) {
         <textarea id="fNote" class="field" rows="2" placeholder="選填">${esc(fields.note)}</textarea>` : ''}
       <label for="fDate">日期</label>
       <input id="fDate" class="field" type="date" value="${isoDate(shotAt)}">
-      <p class="hint">提示：可按鍵盤上的麥克風用語音輸入。門牌辨識、附近地名需要網路。</p>
+      <p class="hint">提示：可按鍵盤上的麥克風用語音輸入。門牌辨識、附近地名需要網路；門牌沒有區名時會用 GPS 補上。</p>
       ${isBoard ? '<button class="btn ghost block" data-act="clear">清除重填</button>' : ''}
     </div>
   </div>`;
@@ -608,6 +609,8 @@ async function openEditor(projectId, file, mode) {
       const label = btn.textContent;
       btn.textContent = '辨識中⋯';
       btn.disabled = true;
+      // 同時開始定位：門牌上沒有區名時用 GPS 補
+      const pos = getPosition();
       try {
         const { img: pimg, url } = await loadImage(f);
         const small = renderComposite(pimg, 'none', null, {}, 1600);
@@ -615,10 +618,24 @@ async function openEditor(projectId, file, mode) {
         const { text } = await api('ocr', { data: await blobToBase64(await canvasToBlob(small, 0.85)) }, 60000);
         const lines = text.split('\n').map((s) => s.trim()).filter(Boolean);
         if (!lines.length) { toast('沒有辨識到文字，請靠近門牌再拍一次'); return; }
-        const joined = lines.join('');
-        const addrLike = lines.filter((l) => /[路街巷弄號段里村鄰樓]/.test(l));
-        const options = [...new Set([joined, addrLike.join(''), ...lines])].filter(Boolean).slice(0, 10);
-        const pick = await choose('辨識結果', options, '選一個當作地點，之後還可以再修改');
+        const a = parseAddress(text);
+        let note = '';
+        if (a.road && !a.district) {
+          btn.textContent = '補區名中⋯';
+          const p = await pos;
+          try {
+            const r = p ? await api('district', { lat: p.coords.latitude, lng: p.coords.longitude }, 30000) : null;
+            if (r?.district && (!a.city || !r.city || sameCity(a.city, r.city))) {
+              a.district = r.district;
+              if (!a.city) a.city = r.city || '';
+            } else note = p ? '門牌上沒有區名，GPS 也查不到' : '門牌上沒有區名，無法取得定位補上';
+          } catch (e) {
+            note = '門牌上沒有區名，GPS 補區名失敗：' + e.message;
+          }
+        }
+        const addr = formatAddress(a);
+        const options = [...new Set([addr, ...lines])].filter(Boolean).slice(0, 10);
+        const pick = await choose('辨識結果', options, `${addr ? '第一項是組好的地址。' : ''}選一個當作地點，之後還可以再修改${note ? `（${note}）` : ''}`);
         if (pick) { fLoc.value = pick; draw(); }
       } catch (e) {
         toast(e.message);
@@ -628,6 +645,13 @@ async function openEditor(projectId, file, mode) {
       }
     };
     inp.click();
+  }
+
+  function getPosition() {
+    return new Promise((resolve) => {
+      if (!navigator.geolocation) { resolve(null); return; }
+      navigator.geolocation.getCurrentPosition(resolve, () => resolve(null), { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+    });
   }
 
   // 附近地名：GPS 定位後查詢地址與附近地標
