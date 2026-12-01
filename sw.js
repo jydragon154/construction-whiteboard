@@ -1,6 +1,8 @@
 // 離線快取：先回快取（離線可用），同時在背景更新。
 // 發佈新版時請把 CACHE 版本號加一。
-const CACHE = 'wb-v9';
+// 快取名稱以 wb- 開頭；同網域還有艾山監造查驗（ai-），更新時只清除自己的舊快取。
+const PREFIX = 'wb-';
+const CACHE = PREFIX + 'v10';
 const ASSETS = [
   './',
   'index.html',
@@ -26,14 +28,19 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+    caches.keys().then((keys) => Promise.all(
+      keys.filter((k) => k.startsWith(PREFIX) && k !== CACHE).map((k) => caches.delete(k))
+    ))
   );
   self.clients.claim();
 });
 
+// 只處理本 App 網址範圍內的請求
+const SCOPE = new URL(self.registration.scope).pathname;
 self.addEventListener('fetch', (e) => {
   const req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== location.origin || !url.pathname.startsWith(SCOPE)) return;
   e.respondWith(
     caches.open(CACHE).then(async (cache) => {
       const key = req.mode === 'navigate' ? 'index.html' : req;
